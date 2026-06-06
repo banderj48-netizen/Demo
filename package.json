@@ -1,0 +1,11 @@
+{
+  "name": "today-not-broken",
+  "version": "0.1.0",
+  "private": true,
+  "description": "《今天也没崩》纯本地 Canvas 单机游戏框架",
+  "scripts": {
+    "build": "node scripts/build-check.js"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

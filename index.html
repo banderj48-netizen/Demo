@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'none'; img-src 'self' data:; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; font-src 'self'; style-src 'self'; script-src 'self';"
+    />
+    <title>今天也没崩</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="game-shell" aria-label="今天也没崩电脑端单机游戏">
+      <canvas id="game" width="1280" height="720" tabindex="0">
+        你的浏览器需要支持 Canvas 才能运行这个本地游戏。
+      </canvas>
+    </main>
+    <script src="./src/config.js"></script>
+    <script src="./src/state.js"></script>
+    <script src="./src/input.js"></script>
+    <script src="./src/render.js"></script>
+    <script src="./src/save.js"></script>
+    <script src="./src/outGame.js"></script>
+    <script src="./src/inGame.js"></script>
+    <script src="./src/main.js"></script>
+  </body>
+</html>
