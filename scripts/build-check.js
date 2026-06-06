@@ -14,24 +14,29 @@ const RUNTIME_FILES = [
   "src/save.js",
   "src/outGame.js",
   "src/inGame.js",
+  "src/guide-content.js",
+  "src/guide.js",
   "src/main.js"
+];
+const DOC_FILES = [
+  "Game.md"
 ];
 const ASSET_FILES = [
   "background.png",
   "MeetingRoom.png",
   "teaRoom.png",
   "workRoom.png",
-  "printRoom.png",
+  "printRoom.jpg",
   "WC.png",
   "greenRoom.png",
-  "Player.png",
-  "小马.jpg",
-  "财神客户.jpg",
-  "甲方爸爸.jpg"
+  "小马.png",
+  "财神客户.png",
+  "甲方爸爸.png"
 ];
 const ASSET_DIRS = [
   "assets/plants",
-  "assets/cards"
+  "assets/cards",
+  "assets/characters"
 ];
 
 const FORBIDDEN_TOKENS = [
@@ -41,6 +46,9 @@ const FORBIDDEN_TOKENS = [
   "EventSource",
   "sendBeacon",
   "RTCPeerConnection",
+  "window.location",
+  "location.href",
+  "<a ",
   "http://",
   "https://",
   "cdn"
@@ -75,6 +83,22 @@ function copyAssetDir(relativeDir) {
       copyRuntimeFile(relativePath);
     }
   }
+}
+
+/** 从 Game.md 生成运行时说明内容，避免浏览器运行时用 fetch 读取本地文件。 */
+function writeGuideContent() {
+  const guidePath = path.join(ROOT, "Game.md");
+  const guideText = fs.existsSync(guidePath) ? fs.readFileSync(guidePath, "utf8") : "";
+  const target = path.join(DIST, "src", "guide-content.js");
+  ensureDir(path.dirname(target));
+  const content = [
+    "(() => {",
+    "  const Game = window.TodayGame || (window.TodayGame = {});",
+    `  Game.GUIDE_MARKDOWN = ${JSON.stringify(guideText)};`,
+    "})();",
+    ""
+  ].join("\n");
+  fs.writeFileSync(target, content, "utf8");
 }
 
 /** 扫描运行时代码，禁止出现网络 API 和远程资源地址。 */
@@ -125,6 +149,10 @@ function main() {
   for (const file of RUNTIME_FILES) {
     copyRuntimeFile(file);
   }
+  for (const file of DOC_FILES) {
+    copyRuntimeFile(file);
+  }
+  writeGuideContent();
   for (const file of ASSET_FILES) {
     copyRuntimeFile(file);
   }

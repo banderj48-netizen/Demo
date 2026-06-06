@@ -2,7 +2,7 @@
   const Game = window.TodayGame || (window.TodayGame = {});
   const { DEFAULT_SAVE, DEFAULT_TUNING, DEFAULT_PLAYER_STATS, TUNING_FIELDS, CHARACTER_UPGRADE, ACHIEVEMENTS, PLANTS, getPlantById } = Game.config;
 
-  const STORAGE_KEY = "today_not_broken_save_v1";
+  const STORAGE_KEY = "work_slack_fresh_save_v1";
   const LEGACY_DEFAULT_TUNING = Object.freeze({
     bossBaseSpeed: 75,
     bossSpeedStep: 15,
@@ -12,6 +12,16 @@
     moodGainSpeed: 8,
     moodLossSpeed: 7,
     workGainSpeed: 4
+  });
+  const PREVIOUS_DEFAULT_TUNING = Object.freeze({
+    bossBaseSpeed: 70,
+    bossSpeedStep: 12,
+    playerBaseSpeed: 100,
+    exposureGainSpeed: 14,
+    exposureLossSpeed: 9,
+    moodGainSpeed: 3,
+    moodLossSpeed: 2,
+    workGainSpeed: 1
   });
   let memorySave = null;
 
@@ -44,7 +54,7 @@
     const stats = {};
     CHARACTER_UPGRADE.stats.forEach((field) => {
       const value = Number(source[field.key]);
-      stats[field.key] = Number.isFinite(value) ? Math.max(1, Number(value.toFixed(1))) : DEFAULT_PLAYER_STATS[field.key];
+      stats[field.key] = Number.isFinite(value) ? Math.max(1, Math.min(CHARACTER_UPGRADE.max, Number(value.toFixed(1)))) : DEFAULT_PLAYER_STATS[field.key];
     });
     return stats;
   }
@@ -56,18 +66,18 @@
     return source.filter((id, index) => validIds.includes(id) && source.indexOf(id) === index);
   }
 
-  /** 解锁指定成就，返回是否本次新增，用于结算页和商店页反馈。 */
+  /** 解锁指定成就，返回本次新增的成就配置，用于结算页和商店页反馈。 */
   function unlockAchievement(save, achievementId) {
     const achievement = ACHIEVEMENTS.find((item) => item.id === achievementId);
     if (!achievement) {
-      return false;
+      return null;
     }
     save.achievements = normalizeAchievements(save.achievements);
     if (save.achievements.includes(achievementId)) {
-      return false;
+      return null;
     }
     save.achievements.push(achievementId);
-    return true;
+    return achievement;
   }
 
   /** 根据绿植满级状态解锁对应成就。 */
@@ -81,7 +91,7 @@
       return false;
     }
     const achievement = ACHIEVEMENTS.find((item) => item.plantId === plantId);
-    return achievement ? unlockAchievement(save, achievement.id) : false;
+    return achievement ? unlockAchievement(save, achievement.id) : null;
   }
 
   /** 随机生成本工作日商店绿植，跨工作日刷新时尽量避开上一天同款。 */
@@ -126,7 +136,7 @@
 
   /** 判断是否应使用新的平衡默认值，避免旧默认存档继续套用过快节奏。 */
   function shouldUseNewDefaultTuning(rawTuning) {
-    return !rawTuning || isSameTuningPreset(rawTuning, LEGACY_DEFAULT_TUNING);
+    return !rawTuning || isSameTuningPreset(rawTuning, LEGACY_DEFAULT_TUNING) || isSameTuningPreset(rawTuning, PREVIOUS_DEFAULT_TUNING);
   }
 
   /** 规范化调参数值，避免手动修改存档后出现不可用的测试参数。 */
@@ -206,13 +216,19 @@
   /** 购买或升级当前绿植，已有绿植会转为升级操作。 */
   function buyPlant(save, plantId) {
     const plant = PLANTS.find((item) => item.id === plantId);
-    if (!plant || save.coins < plant.price || hasBoughtTodayShopPlant(save, plantId)) {
-      return false;
+    if (!plant) {
+      return { success: false, message: "绿植不存在，购买失败" };
+    }
+    if (save.coins < plant.price) {
+      return { success: false, message: "金币不足，购买失败" };
+    }
+    if (hasBoughtTodayShopPlant(save, plantId)) {
+      return { success: false, message: "今日已购买，购买失败" };
     }
     const owned = ownsPlant(save, plantId);
     const currentLevel = getPlantLevel(save, plantId);
     if (owned && currentLevel >= (plant.levelMax || 1)) {
-      return false;
+      return { success: false, message: "绿植已满级，购买失败" };
     }
 
     save.coins -= plant.price;
@@ -224,9 +240,13 @@
     save.equippedPlant = plantId;
     save.shopPlantPurchasedDay = save.workDay;
     save.shopPlantPurchasedId = plantId;
-    unlockPlantAchievementIfFull(save, plantId);
+    const unlockedAchievement = unlockPlantAchievementIfFull(save, plantId);
     persistSave(save);
-    return true;
+    return {
+      success: true,
+      message: "购买成功",
+      unlockedAchievements: unlockedAchievement ? [unlockedAchievement.name] : []
+    };
   }
 
   /** 装备已购买的绿植。 */
@@ -239,15 +259,18 @@
     return true;
   }
 
-  /** 升级人物三维中的一项，每次消耗 100 金币并提升 0.1 倍率。 */
+  /** 升级人物三维中的一项，每次消耗 100 金币并提升 0.1 倍率，最高不超过配置上限。 */
   function upgradePlayerStat(save, statKey) {
     const field = CHARACTER_UPGRADE.stats.find((item) => item.key === statKey);
     if (!field || save.coins < CHARACTER_UPGRADE.cost) {
       return false;
     }
     save.playerStats = normalizePlayerStats(save.playerStats);
+    if (save.playerStats[statKey] >= CHARACTER_UPGRADE.max) {
+      return false;
+    }
     save.coins -= CHARACTER_UPGRADE.cost;
-    save.playerStats[statKey] = Number((save.playerStats[statKey] + CHARACTER_UPGRADE.step).toFixed(1));
+    save.playerStats[statKey] = Math.min(CHARACTER_UPGRADE.max, Number((save.playerStats[statKey] + CHARACTER_UPGRADE.step).toFixed(1)));
     persistSave(save);
     return true;
   }
@@ -278,28 +301,36 @@
     if (result.futureSalaryPenaltyDays) {
       save.salaryPenaltyDays += result.futureSalaryPenaltyDays;
     }
-    applyRunAchievements(save, result);
+    result.unlockedAchievements = applyRunAchievements(save, result);
     save.workDay = Math.max(1, Math.round(Number(save.workDay) || DEFAULT_SAVE.workDay)) + 1;
     persistSave(save);
   }
 
   /** 根据本局结算数据解锁成就，过程型标记由局内系统提前写进 result。 */
   function applyRunAchievements(save, result) {
+    const unlocked = [];
+    const collect = (achievementId) => {
+      const achievement = unlockAchievement(save, achievementId);
+      if (achievement) {
+        unlocked.push(achievement.name);
+      }
+    };
     if ((result.work || 0) >= 100) {
-      unlockAchievement(save, "workKing");
-      unlockAchievement(save, "notBrokenToday");
+      collect("workKing");
+      collect("notBrokenToday");
     } else {
-      unlockAchievement(save, "brokenToday");
+      collect("brokenToday");
     }
     if (result.moodBelow30) {
-      unlockAchievement(save, "almostBroken");
+      collect("almostBroken");
     }
     if (result.exposureReached100) {
-      unlockAchievement(save, "caughtOnSpot");
+      collect("caughtOnSpot");
     }
     if ((result.work || 0) >= 100 && (result.exposure || 0) > 90) {
-      unlockAchievement(save, "jixianFish");
+      collect("jixianFish");
     }
+    return unlocked;
   }
 
   /** 调整指定测试参数，局外调参面板用它保持范围约束和持久化。 */
@@ -336,6 +367,27 @@
     persistSave(save);
   }
 
+  /** 重置本地游玩进度，从 0 金币和第 1 天重新开始，保留项目默认数值配置。 */
+  function resetProgress() {
+    const freshSave = cloneSave(DEFAULT_SAVE);
+    freshSave.coins = 0;
+    freshSave.ownedPlants = [];
+    freshSave.plantLevels = {};
+    freshSave.equippedPlant = "";
+    freshSave.bestScore = 0;
+    freshSave.workDay = 1;
+    freshSave.shopPlant = "";
+    freshSave.shopPlantDay = 0;
+    freshSave.shopPlantPurchasedDay = 0;
+    freshSave.shopPlantPurchasedId = "";
+    freshSave.loanDays = 0;
+    freshSave.salaryPenaltyDays = 0;
+    freshSave.playerStats = cloneSave(DEFAULT_PLAYER_STATS);
+    freshSave.achievements = [];
+    freshSave.tuning = cloneSave(DEFAULT_TUNING);
+    return persistSave(freshSave);
+  }
+
   Game.save = {
     loadSave,
     persistSave,
@@ -349,6 +401,7 @@
     applyRunResult,
     adjustTuning,
     setTuning,
-    resetTuning
+    resetTuning,
+    resetProgress
   };
 })();

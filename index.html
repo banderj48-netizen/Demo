@@ -2,16 +2,43 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; connect-src 'none'; img-src 'self' data:; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; font-src 'self'; style-src 'self'; script-src 'self';"
     />
-    <title>今天也没崩</title>
+    <title>Work&amp;Slack｜劳逸结合工作志</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <main class="game-shell" aria-label="今天也没崩电脑端单机游戏">
+    <div id="error-message" role="alert" aria-live="assertive">哎呀，出错了，请重启试试吧~</div>
+    <div id="rotate-tip" aria-hidden="true">
+      <strong>请横屏体验 Work&amp;Slack</strong>
+      <span>工作和摸鱼，都要勇往直前！</span>
+    </div>
+    <button id="fullscreen-button" type="button" aria-label="进入全屏游玩">全屏</button>
+    <div id="touch-overlay" aria-hidden="true">
+      <div id="touch-joystick">
+        <div id="touch-joystick-knob"></div>
+      </div>
+      <div id="touch-action-button">行动</div>
+    </div>
+    <section id="game-guide-modal" class="guide-modal visible" role="dialog" aria-modal="true" aria-labelledby="game-guide-title">
+      <div class="guide-card">
+        <header class="guide-head">
+          <div>
+            <strong id="game-guide-title">游戏说明</strong>
+            <span>阅读到底后即可开始游玩</span>
+          </div>
+        </header>
+        <div id="game-guide-content" class="guide-content" tabindex="0"></div>
+        <footer class="guide-actions">
+          <span id="game-guide-hint">请先阅读完整说明</span>
+          <button id="game-guide-confirm" type="button" disabled>我知道了</button>
+        </footer>
+      </div>
+    </section>
+    <main class="game-shell" aria-label="Work&Slack 劳逸结合工作志双端离线 Canvas 游戏">
       <canvas id="game" width="1280" height="720" tabindex="0">
         你的浏览器需要支持 Canvas 才能运行这个本地游戏。
       </canvas>
@@ -23,6 +50,8 @@
     <script src="./src/save.js"></script>
     <script src="./src/outGame.js"></script>
     <script src="./src/inGame.js"></script>
+    <script src="./src/guide-content.js"></script>
+    <script src="./src/guide.js"></script>
     <script src="./src/main.js"></script>
   </body>
 </html>

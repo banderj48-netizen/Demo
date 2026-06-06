@@ -1,7 +1,7 @@
 (() => {
   const Game = window.TodayGame || (window.TodayGame = {});
   const { RUN_CONFIG, DEFAULT_PLAYER_STATS, getPlantById, combineModifiers } = Game.config;
-  const { drawPanel, drawButton, drawBar, drawText, drawVisionCone, drawSceneBackground, drawAreaImage, drawPlantImage, drawCardImage, drawGuestImage, pointInRect } = Game.render;
+  const { drawPanel, drawButton, drawBar, drawText, drawVisionCone, drawSceneBackground, drawAreaImage, drawPlantImage, drawCardImage, drawGuestImage, drawBossImage, pointInRect } = Game.render;
 
   const CARD_DEFS = Object.freeze([
     Object.freeze({ id: "codex1", rarity: "silver", name: "codex大师 1级", desc: "工作效率增加 10%。" }),
@@ -35,7 +35,7 @@
     checkInterval: 8,
     triggerChance: 0.05,
     guaranteeAt: 120,
-    popupDuration: 4
+    popupDuration: 2
   });
 
   /** 将数值限制在指定范围，防止状态条溢出。 */
@@ -182,7 +182,15 @@
     const efficiencyBonus = getGamePlantEffectValue(game, "efficiencyBonus", 0);
     const baseEfficiency = getWorkEfficiencyByMood(game.player.mood, efficiencyMoodBoost);
     const bonusRate = efficiencyBonus + game.cardEfficiencyBonus;
-    game.workEfficiency = clamp(baseEfficiency * game.characterStats.efficiency * (1 + bonusRate) * game.cardEfficiencyMultiplier + game.cardFlatEfficiencyBonus, 0, 100);
+    game.workEfficiency = clamp(baseEfficiency * game.characterStats.efficiency * (1 + bonusRate) * game.cardEfficiencyMultiplier + game.cardFlatEfficiencyBonus, 0, getCurrentEfficiencyMax(game));
+  }
+
+  /** 计算当前加成条件下的理论效率上限，用于效率条满格比例而不是固定使用全局硬上限。 */
+  function getCurrentEfficiencyMax(game) {
+    const efficiencyBonus = getGamePlantEffectValue(game, "efficiencyBonus", 0);
+    const bonusRate = efficiencyBonus + game.cardEfficiencyBonus;
+    const maxByCurrentBuffs = 100 * game.characterStats.efficiency * (1 + bonusRate) * game.cardEfficiencyMultiplier + game.cardFlatEfficiencyBonus;
+    return Math.max(1, clamp(maxByCurrentBuffs, 0, RUN_CONFIG.efficiencyMax));
   }
 
   /** 读取当前绿植等级对应的效果值，不存在时返回默认值。 */
@@ -944,11 +952,13 @@
     if (hasActivePlantCare(game)) {
       game.plantCareTimer -= dt;
     }
-    if (game.activeRoomId === "toilet" && input.isDown("KeyQ") && game.plantCupWater < game.plantCupNeed) {
+    // 工位外统一使用空格做场景互动；工位内空格仍只代表工作。
+    const isUtilityAction = !game.inWorkArea && input.isDown("Space");
+    if (game.activeRoomId === "toilet" && isUtilityAction && game.plantCupWater < game.plantCupNeed) {
       game.plantCupWater = Math.min(game.plantCupNeed, game.plantCupWater + dt);
     }
 
-    if (game.activeRoomId === "plant" && input.isDown("KeyQ") && game.plantCupWater >= game.plantCupNeed) {
+    if (game.activeRoomId === "plant" && isUtilityAction && game.plantCupWater >= game.plantCupNeed) {
       game.plantCupWater = 0;
       game.plantActive = true;
       game.plantCareTimer = game.plantCareInterval;
@@ -1048,12 +1058,20 @@
   function updateCardSystem(game, input, dt) {
     game.cardToast.timer = Math.max(0, game.cardToast.timer - dt);
     if (game.cardChoices) {
+      if (input.consumeKey("Escape")) {
+        game.cardChoices = null;
+        game.cardButtons = [];
+        showCardToast(game, "已取消选卡");
+        return;
+      }
       const click = input.consumeClick();
       const button = game.cardButtons.find((item) => pointInRect(click, item));
       if (!button) return;
       const card = getCardById(button.cardId);
       if (!card || !canUseCardNow(game, card)) {
-        showCardToast(game, "这张摸鱼卡需要先停止工作");
+        game.cardChoices = null;
+        game.cardButtons = [];
+        showCardToast(game, "这张摸鱼卡需要先停止工作，已恢复行动");
         return;
       }
       applyCardEffect(game, card);
@@ -1068,6 +1086,11 @@
         spawnCardDrop(game);
         game.nextCardDropIndex += 1;
       }
+      return;
+    }
+
+    // 所有卡牌轮次用完且地图上没有掉落物时，卡牌系统本帧不再处理，避免读取空掉落物导致主循环卡死。
+    if (!game.cardDrop) {
       return;
     }
 
@@ -1447,20 +1470,27 @@
     return game.work >= RUN_CONFIG.workMax ? Math.max(0, Math.ceil(game.timer)) : 0;
   }
 
-  /** 根据本局状态生成下班结算，金币由工作进度、心情和暴露扣钱共同决定。 */
+  /** 根据工作完成情况计算心情奖励，未完成工作时心情不参与金币结算。 */
+  function getMoodBonus(game) {
+    return game.work >= RUN_CONFIG.workMax ? Math.round(game.player.mood * 0.35) : 0;
+  }
+
+  /** 根据本局状态生成下班结算，未完成时金币只按工作进度发放。 */
   function createResult(game, reason) {
+    const completedWork = game.work >= RUN_CONFIG.workMax;
     const work = Math.round(game.work);
     const mood = Math.round(game.player.mood);
     const exposure = Math.round(game.player.exposure);
     const efficiency = Math.round(game.workEfficiency);
     const exposurePenalty = getExposurePenalty(game.exposureCount);
-    const printBonus = Math.floor(game.printBonus);
-    const plantCoinBonus = Math.floor(game.plantCoinBonus);
+    const printBonus = completedWork ? Math.floor(game.printBonus) : 0;
+    const plantCoinBonus = completedWork ? Math.floor(game.plantCoinBonus) : 0;
     const timeBonus = getTimeBonus(game);
-    const basePay = Math.round(work * 0.9 + mood * 0.35);
-    const salaryPay = game.salaryAdvance ? 0 : basePay;
-    const cardCoinBonus = Math.floor(game.cardCoinBonus);
-    const earnedCoins = salaryPay + printBonus + plantCoinBonus + cardCoinBonus + timeBonus;
+    const moodBonus = getMoodBonus(game);
+    const basePay = Math.round(work * 0.9);
+    const salaryPay = completedWork && game.salaryAdvance ? 0 : basePay;
+    const cardCoinBonus = completedWork ? Math.floor(game.cardCoinBonus) : 0;
+    const earnedCoins = salaryPay + moodBonus + printBonus + plantCoinBonus + cardCoinBonus + timeBonus;
     const coinDelta = earnedCoins - exposurePenalty;
     const score = Math.max(0, Math.round(work * 5 + mood * 2 + efficiency - exposurePenalty));
     let title = "普通上班人";
@@ -1483,6 +1513,7 @@
       score,
       coins: coinDelta,
       earnedCoins,
+      moodBonus,
       printBonus,
       plantCoinBonus,
       timeBonus,
@@ -1693,9 +1724,24 @@
     renderWorkProgress(ctx, game);
     renderZone(ctx, game.zones.work, "rgba(43, 49, 56, 0.72)", "工位", "work");
     game.rooms.forEach((room) => renderRoom(ctx, room));
+    renderMeetingGuestInRoom(ctx, game);
     renderCarriedPlantInCorner(ctx, game);
     renderPlantWaterProgress(ctx, game);
     renderMeetingEventHint(ctx, game);
+  }
+
+  /** 会议室事件触发后，把对应来访人物贴到会议室内部，接待完成后自动消失。 */
+  function renderMeetingGuestInRoom(ctx, game) {
+    const event = game.meetingEvent.pending;
+    if (!event) {
+      return;
+    }
+    const meeting = game.zones.meeting;
+    const w = 54;
+    const h = 74;
+    const x = meeting.x + meeting.w - w - 34;
+    const y = meeting.y + meeting.h - h - 28;
+    drawGuestImage(ctx, event.id, x, y, w, h, event.color, { transparent: true });
   }
 
   /** 在会议室旁提示当前待接待人物，引导玩家进入会议室领取奖励。 */
@@ -1815,13 +1861,14 @@
     drawButton(ctx, button);
   }
 
-  /** 绘制局内顶部 UI，心情、效率、暴露和工作都保持 0-100 指标。 */
+  /** 绘制局内顶部 UI，效率条按当前理论上限显示，没加成时 100% 就是满格。 */
   function renderInGameUi(ctx, game) {
     game.buttons = [];
     const moodMax = getMoodMax(game);
     const exposureMax = getExposureMax(game);
+    const efficiencyBarMax = getCurrentEfficiencyMax(game);
     drawBar(ctx, 92, 34, 230, 24, game.player.mood, moodMax, `心情 ${Math.round(game.player.mood)}/${moodMax}`, "#66d184");
-    drawBar(ctx, 350, 34, 230, 24, game.workEfficiency, 100, `效率 ${Math.round(game.workEfficiency)}%`, "#f2c14e");
+    drawBar(ctx, 350, 34, 230, 24, game.workEfficiency, efficiencyBarMax, `效率 ${Math.round(game.workEfficiency)}%`, "#f2c14e");
     drawBar(ctx, 608, 34, 230, 24, game.player.exposure, exposureMax, `暴露 ${Math.round(game.player.exposure)}/${exposureMax}`, "#eb5757");
     drawText(ctx, `当前余额 ${Math.floor(game.walletBase + game.printBonus + game.plantCoinBonus + game.cardCoinBonus)}`, 92, 78, { size: 18, weight: 800, color: "#f2c14e" });
 
@@ -1838,7 +1885,7 @@
 
     const plantName = game.plant ? `${game.plant.name} Lv${game.plantLevel}${game.plantActive ? "" : " 已失效"}` : "无绿植";
     drawText(ctx, `绿植：${plantName}  免疫 ${game.discoveryShields || 0}  抓包 ${game.exposureCount} 次`, 92, 668, { size: 16 });
-    const plantWaterNeedText = `水杯还没满，先去厕所按 Q 接水 ${game.plantCupNeed}s。`;
+    const plantWaterNeedText = `水杯还没满，先去厕所按住空格接水 ${game.plantCupNeed}s。`;
     const guide = game.meetingEvent.pending
       ? `会议室有${game.meetingEvent.pending.guestName}来访，进入会议室完成接待。`
       : game.isWorking
@@ -1846,19 +1893,19 @@
         ? `心情低于 ${RUN_CONFIG.moodZeroThreshold}，效率为 0，必须出去摸鱼。`
         : "工作进度按效率上涨，但心情正在下降。"
       : game.activeRoomId === "toilet" && game.plant
-        ? `按住 Q 接水，水杯 ${game.plantCupWater.toFixed(1)}/${game.plantCupNeed}s。`
+        ? `按住空格接水，水杯 ${game.plantCupWater.toFixed(1)}/${game.plantCupNeed}s。`
         : game.activeRoomId === "plant" && game.plant
           ? game.plantCupWater >= game.plantCupNeed
             ? game.plantActive
-              ? "按住 Q 给绿植浇水，重置养护倒计时。"
-              : "按住 Q 给绿植浇水，恢复绿植效果。"
+              ? "按住空格给绿植浇水，重置养护倒计时。"
+              : "按住空格给绿植浇水，恢复绿植效果。"
             : plantWaterNeedText
       : game.activeRoomId === "tea"
         ? "员工正在品尝茶歇，心情回复速度翻倍。"
         : game.activeRoomId === "print"
           ? `用户正在回收垃圾，余额 +${Math.floor(game.printBonus)}/${RUN_CONFIG.printRoomBonusLimit}。`
       : game.plant && !game.plantActive
-        ? `${game.plant.name}暂时失效，接满水后去绿植角按 Q 可恢复。`
+        ? `${game.plant.name}暂时失效，接满水后去绿植角按空格可恢复。`
       : game.inWorkArea
         ? "工位内按住空格工作；老板锁定时只有这样才会离开。"
         : "不在工位，正在摸鱼恢复心情。";
@@ -1879,10 +1926,11 @@
       return;
     }
 
-    drawPanel(ctx, 410, 246, 460, 150, "rgba(31, 36, 43, 0.98)");
-    drawText(ctx, "老板抓包", 640, 286, { size: 30, weight: 900, align: "center", color: "#ff8b8b" });
-    drawText(ctx, game.catchPrompt.text, 640, 338, { size: 22, weight: 800, align: "center", color: "#f2c14e" });
-    drawText(ctx, "回到工位继续装作很忙。", 640, 382, { size: 17, align: "center" });
+    drawPanel(ctx, 372, 226, 536, 190, "rgba(31, 36, 43, 0.98)");
+    drawBossImage(ctx, 408, 262, 116, 116);
+    drawText(ctx, "老板抓包", 562, 272, { size: 30, weight: 900, color: "#ff8b8b" });
+    drawText(ctx, game.catchPrompt.text, 562, 326, { size: 22, weight: 800, color: "#f2c14e" });
+    drawText(ctx, "回到工位继续装作很忙。", 562, 374, { size: 17 });
   }
 
   /** 在弹窗文本区内自动换行，避免长句超出背景框。 */
@@ -1925,7 +1973,7 @@
     }
 
     drawPanel(ctx, 330, 166, 620, 270, "rgba(31, 36, 43, 0.98)");
-    drawGuestImage(ctx, event.id, 370, 218, 140, 140, event.color);
+    drawGuestImage(ctx, event.id, 370, 218, 140, 140, "#f5f1e8");
     drawText(ctx, event.name, 548, 226, { size: 30, weight: 900, color: event.color });
     drawPopupWrappedText(ctx, event.desc, 548, 280, 360, 24, { size: 17, color: "#f5f1e8", maxLines: 2 });
     drawPopupWrappedText(ctx, "请前往会议室接待，进入会议室后发放奖励。", 548, 338, 360, 24, { size: 17, weight: 700, color: "#f2c14e", maxLines: 2 });
@@ -2014,8 +2062,58 @@
     });
   }
 
+  /** 绘制移动端触控控件，左半屏按下生成摇杆，右侧行动按钮等价空格。 */
+  function renderMobileControls(ctx, game, input) {
+    if (!input || !input.getMobileControls || game.cardChoices) {
+      return;
+    }
+    const controls = input.getMobileControls();
+    if (!controls.enabled) {
+      return;
+    }
+    if (controls.useDomOverlay) {
+      return;
+    }
+
+    const joystick = controls.joystick;
+    const action = controls.action;
+    ctx.save();
+    ctx.globalAlpha = 0.86;
+    if (joystick.active) {
+      ctx.beginPath();
+      ctx.arc(joystick.base.x, joystick.base.y, joystick.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(21, 25, 31, 0.72)";
+      ctx.fill();
+      ctx.strokeStyle = "#f2c14e";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(joystick.knob.x, joystick.knob.y, joystick.knobRadius, 0, Math.PI * 2);
+      ctx.fillStyle = "#f2c14e";
+      ctx.fill();
+      ctx.strokeStyle = "#111418";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.arc(action.x, action.y, action.radius, 0, Math.PI * 2);
+    ctx.fillStyle = action.down ? "#f2c14e" : "rgba(60, 127, 91, 0.86)";
+    ctx.fill();
+    ctx.strokeStyle = action.down ? "#fff2b8" : "rgba(245, 241, 232, 0.5)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+
+    if (joystick.active) {
+      drawText(ctx, "移动", joystick.base.x, joystick.base.y + joystick.radius + 24, { size: 16, weight: 900, align: "center", color: "#f5f1e8" });
+    }
+    drawText(ctx, "行动", action.x, action.y + 2, { size: 20, weight: 900, align: "center", color: action.down ? "#1a1e24" : "#f5f1e8" });
+  }
+
   /** 绘制完整局内画面。 */
-  function renderInGame(ctx, game) {
+  function renderInGame(ctx, game, input) {
     renderOffice(ctx, game);
     renderCardDrop(ctx, game);
     renderBoss(ctx, game);
@@ -2024,6 +2122,7 @@
     renderCatchPrompt(ctx, game);
     renderMeetingEventPopup(ctx, game);
     renderCardToast(ctx, game);
+    renderMobileControls(ctx, game, input);
     renderCardChoices(ctx, game);
   }
 

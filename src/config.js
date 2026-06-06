@@ -19,6 +19,7 @@
   const RUN_CONFIG = Object.freeze({
     duration: 180,
     exposureMax: 100,
+    efficiencyMax: 275,
     moodMax: 100,
     workMax: 100,
     moodZeroThreshold: 20,
@@ -33,7 +34,7 @@
     workCheckCooldown: 30,
     teaMoodMultiplier: 2,
     printRoomBonusLimit: 60,
-    plantCareInterval: 30,
+    plantCareInterval: 45,
     plantWaterCupNeed: 3
   });
 
@@ -41,11 +42,11 @@
     bossBaseSpeed: 70,
     bossSpeedStep: 12,
     playerBaseSpeed: 100,
-    exposureGainSpeed: 14,
+    exposureGainSpeed: 20,
     exposureLossSpeed: 9,
-    moodGainSpeed: 3,
-    moodLossSpeed: 2,
-    workGainSpeed: 1
+    moodGainSpeed: 2,
+    moodLossSpeed: 4,
+    workGainSpeed: 2
   });
 
   const TUNING_FIELDS = Object.freeze([
@@ -62,6 +63,7 @@
   const CHARACTER_UPGRADE = Object.freeze({
     cost: 100,
     step: 0.1,
+    max: 2,
     stats: Object.freeze([
       Object.freeze({ key: "speed", label: "行动力", desc: "提升主角移动速度倍率。" }),
       Object.freeze({ key: "mood", label: "心情恢复", desc: "提升摸鱼与茶歇时的心情恢复倍率。" }),
@@ -169,7 +171,7 @@
   ]);
 
   const DEFAULT_SAVE = Object.freeze({
-    coins: 9999,
+    coins: 0,
     ownedPlants: [],
     plantLevels: {},
     workDay: 1,

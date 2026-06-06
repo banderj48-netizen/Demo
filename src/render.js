@@ -15,7 +15,7 @@
   areaImages.work.src = "./workRoom.png";
   areaImages.plant.src = "./greenRoom.png";
   areaImages.toilet.src = "./WC.png";
-  areaImages.print.src = "./printRoom.png";
+  areaImages.print.src = "./printRoom.jpg";
   const plantImagePaths = {
     moneyTree: "./assets/plants/moneyTree.jpg",
     mint: "./assets/plants/mint.jpg",
@@ -40,9 +40,9 @@
   cardImages.gold.src = "./assets/cards/goldenCard.jpg";
   cardImages.silver.src = "./assets/cards/whiteCard.jpg";
   const guestImagePaths = {
-    pony: "./小马.jpg",
-    wealthClient: "./财神客户.jpg",
-    clientFather: "./甲方爸爸.jpg"
+    pony: "./小马.png",
+    wealthClient: "./财神客户.png",
+    clientFather: "./甲方爸爸.png"
   };
   const guestImages = {};
   Object.keys(guestImagePaths).forEach((id) => {
@@ -50,7 +50,9 @@
     guestImages[id].src = guestImagePaths[id];
   });
   const playerImage = new Image();
-  playerImage.src = "./Player.png";
+  playerImage.src = "./assets/characters/player.jpg";
+  const bossImage = new Image();
+  bossImage.src = "./assets/characters/boss.jpg";
 
   /** 绘制圆角矩形，统一局外按钮和面板的基础形状。 */
   function roundRect(ctx, x, y, w, h, r) {
@@ -219,16 +221,37 @@
     ctx.restore();
   }
 
-  /** 绘制接待事件人物图片，图片缺失时使用色块兜底避免弹窗空白。 */
-  function drawGuestImage(ctx, guestId, x, y, w, h, fallbackFill) {
+  /** 绘制接待事件人物图片，支持等比缩放和透明背景，避免人物变形或出现色块底。 */
+  function drawGuestImage(ctx, guestId, x, y, w, h, fallbackFill, options) {
     const image = guestImages[guestId];
+    const opts = options || {};
     ctx.save();
     roundRect(ctx, x, y, w, h, 8);
     ctx.clip();
-    ctx.fillStyle = fallbackFill || "#d6a440";
-    ctx.fillRect(x, y, w, h);
+
+    if (!opts.transparent) {
+      ctx.fillStyle = fallbackFill || "#f5f1e8";
+      ctx.fillRect(x, y, w, h);
+    }
+
     if (image && image.complete && image.naturalWidth > 0) {
-      ctx.drawImage(image, x, y, w, h);
+      const imageRatio = image.naturalWidth / image.naturalHeight;
+      const boxRatio = w / h;
+      let drawW = w;
+      let drawH = h;
+      if (opts.fit !== false) {
+        if (imageRatio > boxRatio) {
+          drawW = w;
+          drawH = w / imageRatio;
+        } else {
+          drawH = h;
+          drawW = h * imageRatio;
+        }
+      }
+      ctx.drawImage(image, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH);
+    } else if (opts.transparent) {
+      ctx.fillStyle = "rgba(242, 193, 78, 0.18)";
+      ctx.fillRect(x, y, w, h);
     }
     ctx.restore();
   }
@@ -244,6 +267,35 @@
       ctx.drawImage(playerImage, x, y, w, h);
     } else {
       ctx.fillStyle = "#f2c14e";
+      ctx.beginPath();
+      ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** 绘制老板头像，抓包弹窗用本地 Boss 贴图强化反馈。 */
+  function drawBossImage(ctx, x, y, w, h) {
+    ctx.save();
+    roundRect(ctx, x, y, w, h, 8);
+    ctx.clip();
+    ctx.fillStyle = "#2e3744";
+    ctx.fillRect(x, y, w, h);
+    if (bossImage.complete && bossImage.naturalWidth > 0) {
+      const imageRatio = bossImage.naturalWidth / bossImage.naturalHeight;
+      const boxRatio = w / h;
+      let drawW = w;
+      let drawH = h;
+      if (imageRatio > boxRatio) {
+        drawW = w;
+        drawH = w / imageRatio;
+      } else {
+        drawH = h;
+        drawW = h * imageRatio;
+      }
+      ctx.drawImage(bossImage, x + (w - drawW) / 2, y + (h - drawH) / 2, drawW, drawH);
+    } else {
+      ctx.fillStyle = "#eb5757";
       ctx.beginPath();
       ctx.arc(x + w / 2, y + h / 2, Math.min(w, h) * 0.28, 0, Math.PI * 2);
       ctx.fill();
@@ -273,6 +325,7 @@
     drawCardImage,
     drawGuestImage,
     drawPlayerImage,
+    drawBossImage,
     clear
   };
 })();
