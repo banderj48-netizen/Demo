@@ -336,6 +336,7 @@
     if ((data.plantCoinBonus || 0) > 0) bonusParts.push(`绿植 +${data.plantCoinBonus}`);
     if ((data.timeBonus || 0) > 0) bonusParts.push(`时间 +${data.timeBonus}`);
     if ((data.cardCoinBonus || 0) !== 0) bonusParts.push(`卡牌 ${data.cardCoinBonus >= 0 ? "+" : ""}${data.cardCoinBonus}`);
+    if ((data.salaryPenalty || 0) > 0) bonusParts.push(`工资惩罚 -${data.salaryPenalty}`);
     const loanText = (data.loanPayment || 0) > 0 ? `  还贷 ${data.loanPayment}` : "";
     drawText(ctx, `本局收益 ${data.earnedCoins || 0}`, DESIGN_WIDTH / 2, 402, { size: 19, weight: 800, align: "center" });
     drawText(ctx, bonusParts.length > 0 ? bonusParts.join("  ") : "无额外奖励", DESIGN_WIDTH / 2, 434, { size: 17, align: "center", color: "#d8d2c3" });

@@ -4,18 +4,18 @@
   const { drawPanel, drawButton, drawBar, drawText, drawVisionCone, drawSceneBackground, drawAreaImage, drawPlantImage, drawCardImage, drawGuestImage, drawBossImage, pointInRect } = Game.render;
 
   const CARD_DEFS = Object.freeze([
-    Object.freeze({ id: "codex1", rarity: "silver", name: "codex大师 1级", desc: "工作效率增加 10%。" }),
+    Object.freeze({ id: "codex1", rarity: "silver", name: "codex大师 1级", desc: "工作效率倍率 +10%。" }),
     Object.freeze({ id: "practice", rarity: "silver", name: "练起来！", desc: "在工作区走动时，移动会转化为工作进度。" }),
     Object.freeze({ id: "paidDaze", rarity: "silver", name: "带薪发呆", desc: "摸鱼状态可用，工作进度立即增加 5%。" }),
     Object.freeze({ id: "videoStudy", rarity: "silver", name: "刷视频学习法", desc: "摸鱼状态可用，心情立即增加 5%。" }),
     Object.freeze({ id: "superAlgo1", rarity: "silver", name: "超级推荐算法 1级", desc: "老板刷抖音 10 秒，移速降低 50%。" }),
     Object.freeze({ id: "pie1", rarity: "silver", name: "馅饼 1级", desc: "天降横财，余额立即增加 100。" }),
     Object.freeze({ id: "loan", rarity: "silver", name: "高利贷", desc: "立即获得 300，后三个工作日每天偿还 120。" }),
-    Object.freeze({ id: "stock", rarity: "silver", name: "股价飞涨", desc: "当前余额翻倍，工作效率降低 50%。" }),
+    Object.freeze({ id: "stock", rarity: "silver", name: "股价飞涨", desc: "当前余额翻倍，效率倍率 -50%。" }),
     Object.freeze({ id: "paidPoop", rarity: "silver", name: "带薪拉屎", desc: "工作进度立即增加 5%。" }),
     Object.freeze({ id: "internWang", rarity: "silver", name: "实习生小王", desc: "下次回到工位工作时，工作进度 +10%。" }),
-    Object.freeze({ id: "dragon", rarity: "silver", name: "工位龙虾计划", desc: "15 秒内每 5 秒效率 +5，余额 -20。" }),
-    Object.freeze({ id: "codex2", rarity: "gold", name: "codex大师 2级", desc: "工作效率增加 20%。" }),
+    Object.freeze({ id: "dragon", rarity: "silver", name: "工位龙虾计划", desc: "15 秒内每 5 秒固定效率 +5，余额 -20。" }),
+    Object.freeze({ id: "codex2", rarity: "gold", name: "codex大师 2级", desc: "工作效率倍率 +20%。" }),
     Object.freeze({ id: "superAlgo2", rarity: "gold", name: "超级推荐算法 2级", desc: "老板刷抖音 20 秒，移速降低 50%。" }),
     Object.freeze({ id: "pie2", rarity: "gold", name: "馅饼 2级", desc: "天降横财，余额立即增加 200。" }),
     Object.freeze({ id: "hack", rarity: "gold", name: "黑客入侵", desc: "20 秒内在工作区摸鱼不会被发现。" }),
@@ -38,9 +38,13 @@
     popupDuration: 2
   });
 
-  /** 将数值限制在指定范围，防止状态条溢出。 */
+  /** 将数值限制在指定范围，异常数值统一回到下限，防止状态条被 NaN 污染。 */
   function clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value));
+    const numberValue = Number(value);
+    if (!Number.isFinite(numberValue)) {
+      return min;
+    }
+    return Math.max(min, Math.min(max, numberValue));
   }
 
   /** 从卡池中随机抽取不重复卡牌，用于三选一。 */
@@ -176,21 +180,37 @@
     return (1 - Math.pow(1 - normalizedMood, RUN_CONFIG.efficiencyTargetPower)) * 100;
   }
 
-  /** 更新工作效率，效率不再追踪历史状态，而是直接等于心情函数值。 */
-  function updateWorkEfficiency(game) {
+  /** 获取所有百分比效率加成，百分比卡和百分比绿植只影响乘法倍率。 */
+  function getEfficiencyBonusRate(game) {
     const efficiencyMoodBoost = getGamePlantEffectValue(game, "efficiencyMoodBoost", 0);
     const efficiencyBonus = getGamePlantEffectValue(game, "efficiencyBonus", 0);
-    const baseEfficiency = getWorkEfficiencyByMood(game.player.mood, efficiencyMoodBoost);
-    const bonusRate = efficiencyBonus + game.cardEfficiencyBonus;
-    game.workEfficiency = clamp(baseEfficiency * game.characterStats.efficiency * (1 + bonusRate) * game.cardEfficiencyMultiplier + game.cardFlatEfficiencyBonus, 0, getCurrentEfficiencyMax(game));
+    return {
+      moodBoost: efficiencyMoodBoost,
+      rate: efficiencyBonus + game.cardEfficiencyBonus
+    };
+  }
+
+  /** 按统一公式计算工作效率，固定数值加成放在所有倍率之后直接相加。 */
+  function calculateWorkEfficiency(game, mood) {
+    const efficiency = getEfficiencyBonusRate(game);
+    const baseEfficiency = getWorkEfficiencyByMood(mood, efficiency.moodBoost);
+    return baseEfficiency * game.characterStats.efficiency * (1 + efficiency.rate) * game.cardEfficiencyMultiplier + game.cardFlatEfficiencyBonus;
+  }
+
+  /** 更新工作效率，效率由心情和当前所有加成实时计算，不再被固定 100 上限截断。 */
+  function updateWorkEfficiency(game) {
+    game.workEfficiency = clamp(calculateWorkEfficiency(game, game.player.mood), 0, getCurrentEfficiencyMax(game));
   }
 
   /** 计算当前加成条件下的理论效率上限，用于效率条满格比例而不是固定使用全局硬上限。 */
   function getCurrentEfficiencyMax(game) {
-    const efficiencyBonus = getGamePlantEffectValue(game, "efficiencyBonus", 0);
-    const bonusRate = efficiencyBonus + game.cardEfficiencyBonus;
-    const maxByCurrentBuffs = 100 * game.characterStats.efficiency * (1 + bonusRate) * game.cardEfficiencyMultiplier + game.cardFlatEfficiencyBonus;
+    const maxByCurrentBuffs = calculateWorkEfficiency(game, RUN_CONFIG.moodMax);
     return Math.max(1, clamp(maxByCurrentBuffs, 0, RUN_CONFIG.efficiencyMax));
+  }
+
+  /** 获取局内当前可见余额，避免负向卡牌导致余额显示或翻倍计算出现负数。 */
+  function getRunBalance(game) {
+    return Math.max(0, Math.floor(game.walletBase + game.printBonus + game.plantCoinBonus + game.cardCoinBonus));
   }
 
   /** 读取当前绿植等级对应的效果值，不存在时返回默认值。 */
@@ -793,7 +813,7 @@
     const firstTargetHalf = getMapHalf(map, firstTarget.point);
     const firstMoveAngle = Math.atan2(firstTarget.point.y - bossStart.y, firstTarget.point.x - bossStart.x);
 
-    return {
+    const game = {
       map,
       baseZones,
       zones,
@@ -823,7 +843,7 @@
       discoveryShields: getPlantEffectValue(plant, plantLevel, "discoverShield", 0),
       workEfficiency: 100,
       cardEfficiencyBonus: 0,
-      cardEfficiencyMultiplier: save.salaryPenaltyDays > 0 ? 0.9 : 1,
+      cardEfficiencyMultiplier: 1,
       cardFlatEfficiencyBonus: 0,
       cardCoinBonus: 0,
       cardDropTimes: [0, 60, 120],
@@ -854,6 +874,7 @@
       dragonTickTimer: 0,
       newLoanDays: 0,
       salaryAdvance: false,
+      salaryMultiplier: save.salaryPenaltyDays > 0 ? 0.9 : 1,
       futureSalaryPenaltyDays: 0,
       walletBase: Math.max(0, save.coins || 0),
       printBonus: 0,
@@ -903,6 +924,8 @@
         workCheckCooldown: 0
       }
     };
+    updateWorkEfficiency(game);
+    return game;
   }
 
   /** 设置局内提示文案，避免短时间多条提示堆叠。 */
@@ -1011,7 +1034,7 @@
       game.newLoanDays += 3;
     }
     if (card.id === "stock") {
-      game.cardCoinBonus += Math.floor(game.walletBase + game.printBonus + game.plantCoinBonus + game.cardCoinBonus);
+      game.cardCoinBonus += getRunBalance(game);
       game.cardEfficiencyMultiplier *= 0.5;
     }
     if (card.id === "internWang") {
@@ -1488,7 +1511,9 @@
     const timeBonus = getTimeBonus(game);
     const moodBonus = getMoodBonus(game);
     const basePay = Math.round(work * 0.9);
-    const salaryPay = completedWork && game.salaryAdvance ? 0 : basePay;
+    // 年终奖预支的跨天惩罚只影响工资收入，不能影响工作效率。
+    const salaryPay = completedWork && game.salaryAdvance ? 0 : Math.round(basePay * game.salaryMultiplier);
+    const salaryPenalty = Math.max(0, basePay - salaryPay);
     const cardCoinBonus = completedWork ? Math.floor(game.cardCoinBonus) : 0;
     const earnedCoins = salaryPay + moodBonus + printBonus + plantCoinBonus + cardCoinBonus + timeBonus;
     const coinDelta = earnedCoins - exposurePenalty;
@@ -1513,6 +1538,7 @@
       score,
       coins: coinDelta,
       earnedCoins,
+      salaryPenalty,
       moodBonus,
       printBonus,
       plantCoinBonus,
@@ -1868,9 +1894,12 @@
     const exposureMax = getExposureMax(game);
     const efficiencyBarMax = getCurrentEfficiencyMax(game);
     drawBar(ctx, 92, 34, 230, 24, game.player.mood, moodMax, `心情 ${Math.round(game.player.mood)}/${moodMax}`, "#66d184");
-    drawBar(ctx, 350, 34, 230, 24, game.workEfficiency, efficiencyBarMax, `效率 ${Math.round(game.workEfficiency)}%`, "#f2c14e");
+    const efficiencyLabel = Math.round(efficiencyBarMax) === 100
+      ? `效率 ${Math.round(game.workEfficiency)}%`
+      : `效率 ${Math.round(game.workEfficiency)}/${Math.round(efficiencyBarMax)}%`;
+    drawBar(ctx, 350, 34, 230, 24, game.workEfficiency, efficiencyBarMax, efficiencyLabel, "#f2c14e");
     drawBar(ctx, 608, 34, 230, 24, game.player.exposure, exposureMax, `暴露 ${Math.round(game.player.exposure)}/${exposureMax}`, "#eb5757");
-    drawText(ctx, `当前余额 ${Math.floor(game.walletBase + game.printBonus + game.plantCoinBonus + game.cardCoinBonus)}`, 92, 78, { size: 18, weight: 800, color: "#f2c14e" });
+    drawText(ctx, `当前余额 ${getRunBalance(game)}`, 92, 78, { size: 18, weight: 800, color: "#f2c14e" });
 
     ctx.save();
     ctx.fillStyle = "#7ea7ff";
