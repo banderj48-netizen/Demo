@@ -13,14 +13,14 @@
     Object.freeze({ id: "loan", rarity: "silver", name: "高利贷", desc: "立即获得 300，后三个工作日每天偿还 120。" }),
     Object.freeze({ id: "stock", rarity: "silver", name: "股价飞涨", desc: "当前余额翻倍，工作效率降低 50%。" }),
     Object.freeze({ id: "paidPoop", rarity: "silver", name: "带薪拉屎", desc: "工作进度立即增加 5%。" }),
-    Object.freeze({ id: "internWang", rarity: "silver", name: "实习生小王", desc: "当前工作进度立即增加 25%。" }),
+    Object.freeze({ id: "internWang", rarity: "silver", name: "实习生小王", desc: "下次回到工位工作时，工作进度 +10%。" }),
     Object.freeze({ id: "dragon", rarity: "silver", name: "工位龙虾计划", desc: "15 秒内每 5 秒效率 +5，余额 -20。" }),
     Object.freeze({ id: "codex2", rarity: "gold", name: "codex大师 2级", desc: "工作效率增加 20%。" }),
     Object.freeze({ id: "superAlgo2", rarity: "gold", name: "超级推荐算法 2级", desc: "老板刷抖音 20 秒，移速降低 50%。" }),
     Object.freeze({ id: "pie2", rarity: "gold", name: "馅饼 2级", desc: "天降横财，余额立即增加 200。" }),
     Object.freeze({ id: "hack", rarity: "gold", name: "黑客入侵", desc: "20 秒内在工作区摸鱼不会被发现。" }),
     Object.freeze({ id: "advance", rarity: "gold", name: "年终奖预支", desc: "结算获得当日工资 150%，当日工资不发，后两日工资 -10%。" }),
-    Object.freeze({ id: "seniorIntern", rarity: "gold", name: "实习生老王", desc: "当前工作进度立即增加 40%。" }),
+    Object.freeze({ id: "seniorIntern", rarity: "gold", name: "实习生老王", desc: "下次回到工位工作时，工作进度 +20%。" }),
     Object.freeze({ id: "waterMaster", rarity: "gold", name: "接水大师", desc: "厕所接水时间缩短到 1 秒。" }),
     Object.freeze({ id: "plantAwaken", rarity: "gold", name: "盆栽觉醒", desc: "当前绿植效果翻倍。" })
   ]);
@@ -840,6 +840,8 @@
       hackTimer: 0,
       workFishSafe: false,
       practiceWalk: false,
+      internWangPending: false,
+      seniorInternPending: false,
       dragonTimer: 0,
       dragonTickTimer: 0,
       newLoanDays: 0,
@@ -1002,8 +1004,14 @@
       game.cardCoinBonus += Math.floor(game.walletBase + game.printBonus + game.plantCoinBonus + game.cardCoinBonus);
       game.cardEfficiencyMultiplier *= 0.5;
     }
-    if (card.id === "internWang") game.work += 25;
-    if (card.id === "seniorIntern") game.work += 40;
+    if (card.id === "internWang") {
+      game.internWangPending = true;
+      setNotice(game, "实习生小王待命：下次回工位工作时进度 +10%。");
+    }
+    if (card.id === "seniorIntern") {
+      game.seniorInternPending = true;
+      setNotice(game, "实习生老王待命：下次回工位工作时进度 +20%。");
+    }
     if (card.id === "hack") game.hackTimer = Math.max(game.hackTimer, 20);
     if (card.id === "advance") {
       const projectedPay = Math.round((game.work * 0.9 + game.player.mood * 0.35) * 1.5);
@@ -1293,8 +1301,19 @@
 
   /** 更新玩家当前是否在工位工作，只有工位内按住空格才算工作。 */
   function updateWorkState(game, input) {
+    const wasWorking = game.isWorking;
     game.inWorkArea = pointInRect(game.player, game.zones.work);
     game.isWorking = game.inWorkArea && input.isDown("Space");
+    if (game.internWangPending && !wasWorking && game.isWorking) {
+      game.internWangPending = false;
+      game.work += 10;
+      setNotice(game, "实习生小王开始补位，工作进度 +10%。");
+    }
+    if (game.seniorInternPending && !wasWorking && game.isWorking) {
+      game.seniorInternPending = false;
+      game.work += 20;
+      setNotice(game, "实习生老王开始补位，工作进度 +20%。");
+    }
     // 工位只有在真正工作时才安全，老板锁定后必须回工位按住空格才能解除。
     if (game.inWorkArea && game.isWorking && game.boss.locked && game.boss.workLock) {
       releaseBossLock(game);
@@ -1866,6 +1885,38 @@
     drawText(ctx, "回到工位继续装作很忙。", 640, 382, { size: 17, align: "center" });
   }
 
+  /** 在弹窗文本区内自动换行，避免长句超出背景框。 */
+  function drawPopupWrappedText(ctx, text, x, y, maxWidth, lineHeight, options) {
+    const opts = options || {};
+    const chars = Array.from(text);
+    const lines = [];
+    let line = "";
+
+    ctx.save();
+    ctx.fillStyle = opts.color || "#d8d2c3";
+    ctx.font = `${opts.weight || 500} ${opts.size || 17}px Microsoft YaHei, Segoe UI, sans-serif`;
+    ctx.textAlign = opts.align || "left";
+    ctx.textBaseline = "middle";
+
+    chars.forEach((char) => {
+      const nextLine = line + char;
+      if (line && ctx.measureText(nextLine).width > maxWidth) {
+        lines.push(line);
+        line = char;
+      } else {
+        line = nextLine;
+      }
+    });
+    if (line) {
+      lines.push(line);
+    }
+
+    lines.slice(0, opts.maxLines || lines.length).forEach((item, index) => {
+      ctx.fillText(item, x, y + index * lineHeight);
+    });
+    ctx.restore();
+  }
+
   /** 绘制会议室接待事件弹窗，展示人物图片、名称和接待指引。 */
   function renderMeetingEventPopup(ctx, game) {
     const event = game.meetingEvent.pending;
@@ -1873,12 +1924,12 @@
       return;
     }
 
-    drawPanel(ctx, 410, 176, 460, 250, "rgba(31, 36, 43, 0.98)");
-    drawGuestImage(ctx, event.id, 452, 220, 128, 128, event.color);
-    drawText(ctx, event.name, 620, 234, { size: 30, weight: 900, color: event.color });
-    drawText(ctx, event.desc, 620, 286, { size: 17, color: "#f5f1e8" });
-    drawText(ctx, "请前往会议室接待，进入会议室后发放奖励。", 620, 340, { size: 17, color: "#f2c14e" });
-    drawText(ctx, "会议室上方会保留待接待提示。", 620, 384, { size: 15, color: "#d8d2c3" });
+    drawPanel(ctx, 330, 166, 620, 270, "rgba(31, 36, 43, 0.98)");
+    drawGuestImage(ctx, event.id, 370, 218, 140, 140, event.color);
+    drawText(ctx, event.name, 548, 226, { size: 30, weight: 900, color: event.color });
+    drawPopupWrappedText(ctx, event.desc, 548, 280, 360, 24, { size: 17, color: "#f5f1e8", maxLines: 2 });
+    drawPopupWrappedText(ctx, "请前往会议室接待，进入会议室后发放奖励。", 548, 338, 360, 24, { size: 17, weight: 700, color: "#f2c14e", maxLines: 2 });
+    drawPopupWrappedText(ctx, "会议室上方会保留待接待提示。", 548, 402, 360, 22, { size: 15, color: "#d8d2c3", maxLines: 1 });
   }
 
   /** 绘制地图上的卡牌掉落物，玩家靠近后会进入三选一。 */
