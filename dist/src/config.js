@@ -171,7 +171,7 @@
   ]);
 
   const DEFAULT_SAVE = Object.freeze({
-    coins: 0,
+    coins: 200,
     ownedPlants: [],
     plantLevels: {},
     workDay: 1,

@@ -2,7 +2,7 @@
   const Game = window.TodayGame || (window.TodayGame = {});
   const { DEFAULT_SAVE, DEFAULT_TUNING, DEFAULT_PLAYER_STATS, TUNING_FIELDS, CHARACTER_UPGRADE, ACHIEVEMENTS, PLANTS, getPlantById } = Game.config;
 
-  const STORAGE_KEY = "work_slack_fresh_save_v1";
+  const STORAGE_KEY = "work_slack_fresh_save_v2";
   const LEGACY_DEFAULT_TUNING = Object.freeze({
     bossBaseSpeed: 75,
     bossSpeedStep: 15,
@@ -367,10 +367,10 @@
     persistSave(save);
   }
 
-  /** 重置本地游玩进度，从 0 金币和第 1 天重新开始，保留项目默认数值配置。 */
+  /** 重置本地游玩进度，从默认金币和第 1 天重新开始，保留项目默认数值配置。 */
   function resetProgress() {
     const freshSave = cloneSave(DEFAULT_SAVE);
-    freshSave.coins = 0;
+    freshSave.coins = DEFAULT_SAVE.coins;
     freshSave.ownedPlants = [];
     freshSave.plantLevels = {};
     freshSave.equippedPlant = "";

@@ -214,7 +214,7 @@
       lastResult = null;
       inGame = null;
       setState(machine, STATES.OUT_GAME);
-      showOutGameToast("已重置存档，从 0 金币重新开始。");
+      showOutGameToast("已重置存档，从 200 金币重新开始。");
       return;
     }
 
