@@ -1,7 +1,7 @@
 (() => {
   const Game = window.TodayGame || (window.TodayGame = {});
   const { RUN_CONFIG, DEFAULT_PLAYER_STATS, getPlantById, combineModifiers } = Game.config;
-  const { drawPanel, drawButton, drawBar, drawText, drawVisionCone, drawSceneBackground, drawAreaImage, drawPlantImage, drawCardImage, drawGuestImage, drawBossImage, pointInRect } = Game.render;
+  const { drawPanel, drawButton, drawBar, drawText, drawVisionCone, drawSceneBackground, drawAreaImage, drawPlantImage, drawCardImage, drawGuestImage, drawBossImage, drawCharacterToken, pointInRect, setButtonPressPoint } = Game.render;
 
   const CARD_DEFS = Object.freeze([
     Object.freeze({ id: "codex1", rarity: "silver", name: "codex大师 1级", desc: "工作效率倍率 +10%。" }),
@@ -894,6 +894,7 @@
         x: zones.work.x + zones.work.w / 2,
         y: zones.work.y + zones.work.h / 2,
         r: 16,
+        facingAngle: Math.PI / 2,
         speed: (tuning.playerBaseSpeed + getPlantEffectValue(plant, plantLevel, "speed", 0)) * modifiers.speedRate * characterStats.speed,
         mood: RUN_CONFIG.moodMax + getPlantEffectValue(plant, plantLevel, "moodMax", 0),
         exposure: 0
@@ -1249,6 +1250,9 @@
     const beforeY = game.player.y;
     moveEntityWithCollision(game, game.player, vx, vy, game.player.speed, dt, true);
     game.playerMovedDistance = Math.hypot(game.player.x - beforeX, game.player.y - beforeY);
+    if (game.playerMovedDistance > 0.1) {
+      game.player.facingAngle = Math.atan2(game.player.y - beforeY, game.player.x - beforeX);
+    }
   }
 
   /** 在老板准备换方向前设置随机目标，并进入预告阶段。 */
@@ -1690,13 +1694,15 @@
       drawWallSegment(ctx, rect.x, rect.y, rect.x, rect.y + rect.h);
     }
 
-    ctx.fillStyle = "rgba(242, 193, 78, 0.9)";
+    const doorThickness = 14;
+    const doorOverlap = 8;
+    ctx.fillStyle = "#4b2f1f";
     if (room.door.side === "left" || room.door.side === "right") {
-      const doorX = room.door.side === "left" ? rect.x - 3 : rect.x + rect.w - 3;
-      ctx.fillRect(doorX, span.start, 6, room.door.size);
+      const doorX = room.door.side === "left" ? rect.x - doorThickness / 2 : rect.x + rect.w - doorThickness / 2;
+      ctx.fillRect(doorX, span.start - doorOverlap, doorThickness, room.door.size + doorOverlap * 2);
     } else {
-      const doorY = room.door.side === "top" ? rect.y - 3 : rect.y + rect.h - 3;
-      ctx.fillRect(span.start, doorY, room.door.size, 6);
+      const doorY = room.door.side === "top" ? rect.y - doorThickness / 2 : rect.y + rect.h - doorThickness / 2;
+      ctx.fillRect(span.start - doorOverlap, doorY, room.door.size + doorOverlap * 2, doorThickness);
     }
     ctx.restore();
 
@@ -1788,15 +1794,9 @@
   /** 绘制玩家，根据当前工作/摸鱼状态改变颜色。 */
   function renderPlayer(ctx, game) {
     const player = game.player;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
-    ctx.fillStyle = game.isWorking ? "#7ea7ff" : "#f2c14e";
-    ctx.fill();
-    ctx.strokeStyle = "#111418";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.restore();
+    drawCharacterToken(ctx, "employee", player.x, player.y, player.r, player.facingAngle, game.isWorking ? "#7ea7ff" : "#f2c14e", {
+      auraFill: game.isWorking ? "rgba(126, 167, 255, 0.34)" : ""
+    });
   }
 
   /** 绘制老板换方向前的预告线和目标点。 */
@@ -1827,15 +1827,10 @@
     const boss = game.boss;
     drawVisionCone(ctx, boss, getVisionDistance(game), getVisionArc(game));
     renderBossHint(ctx, game);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(boss.x, boss.y, boss.r, 0, Math.PI * 2);
-    ctx.fillStyle = boss.locked ? "#ff3434" : "#eb5757";
-    ctx.fill();
-    ctx.strokeStyle = "#2b1414";
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.restore();
+    drawCharacterToken(ctx, "boss", boss.x, boss.y, boss.r, boss.angle, boss.locked ? "#ff3434" : "#eb5757", {
+      scale: 2.95,
+      auraFill: boss.locked ? "rgba(255, 52, 52, 0.34)" : ""
+    });
     drawText(ctx, boss.locked ? "锁定" : "老板", boss.x - 18, boss.y - 32, { size: 14, color: "#ffb6b6" });
   }
 
@@ -2143,6 +2138,7 @@
 
   /** 绘制完整局内画面。 */
   function renderInGame(ctx, game, input) {
+    setButtonPressPoint(input && input.getButtonPressPoint ? input.getButtonPressPoint() : null);
     renderOffice(ctx, game);
     renderCardDrop(ctx, game);
     renderBoss(ctx, game);

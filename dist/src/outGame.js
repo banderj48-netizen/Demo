@@ -1,7 +1,7 @@
 (() => {
   const Game = window.TodayGame || (window.TodayGame = {});
   const { DESIGN_WIDTH, DESIGN_HEIGHT, STATES, TUNING_FIELDS, CHARACTER_UPGRADE, ACHIEVEMENTS, PLANTS, getPlantById } = Game.config;
-  const { drawPanel, drawButton, drawTitle, drawText, drawPlantImage, drawPlayerImage, pointInRect } = Game.render;
+  const { drawPanel, drawButton, drawTitle, drawHomeTopicImage, drawText, drawPlantImage, drawPlayerImage, pointInRect, setButtonPressPoint } = Game.render;
   const saveApi = Game.save;
 
   /** 创建局外界面状态，按钮列表由每帧渲染后更新。 */
@@ -76,13 +76,102 @@
     drawText(ctx, outGame.toast, DESIGN_WIDTH / 2, 87, { size: 20, weight: 900, align: "center", color: "#f2c14e" });
   }
 
+  function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, options) {
+    const opts = options || {};
+    const chars = Array.from(text);
+    const lines = [];
+    let line = "";
+
+    ctx.save();
+    ctx.font = `${opts.weight || 500} ${opts.size || 18}px Microsoft YaHei, Segoe UI, sans-serif`;
+    chars.forEach((char) => {
+      const nextLine = line + char;
+      if (line && ctx.measureText(nextLine).width > maxWidth) {
+        lines.push(line);
+        line = char;
+      } else {
+        line = nextLine;
+      }
+    });
+    if (line) {
+      lines.push(line);
+    }
+    ctx.restore();
+
+    lines.forEach((item, index) => {
+      drawText(ctx, item, x, y + index * lineHeight, opts);
+    });
+    return y + Math.max(1, lines.length) * lineHeight;
+  }
+
   /** 绘制主菜单，保留进入局内、绿植、人物、成就和重置入口。 */
   function renderMainMenu(ctx, outGame, save, input) {
     outGame.buttons = [];
     const isMobile = input && input.isMobile && input.isMobile();
-    drawTitle(ctx, "Work&Slack", DESIGN_WIDTH / 2, 124, 62);
-    drawText(ctx, "劳逸结合工作志", DESIGN_WIDTH / 2, 188, { size: 30, weight: 900, align: "center", color: "#f2c14e" });
-    drawText(ctx, "工作和摸鱼，都要勇往直前！", DESIGN_WIDTH / 2, 226, { size: 22, weight: 700, align: "center", color: "#f5f1e8" });
+    {
+      const plant = getPlantById(save.equippedPlant);
+      const ownedCount = Array.isArray(save.ownedPlants) ? save.ownedPlants.length : 0;
+      const achievements = Array.isArray(save.achievements) ? save.achievements.length : 0;
+
+      drawHomeTopicImage(ctx, "english", 390, 8, 500, 171, "Work&Slack", { size: 64, weight: 900 });
+      drawHomeTopicImage(ctx, "chinese", 410, 184, 460, 81, "劳逸结合工作志", { size: 31, weight: 900, color: "#f2c14e" });
+      drawHomeTopicImage(ctx, "slogan", 390, 270, 500, 73, "在老板视线里认真工作，在安全角落里认真摸鱼。", { size: 20, weight: 700 });
+
+      drawPanel(ctx, 170, 350, 940, 205, "rgba(31, 36, 43, 0.92)");
+      ctx.save();
+      ctx.strokeStyle = "rgba(245, 241, 232, 0.12)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(640, 386);
+      ctx.lineTo(640, 520);
+      ctx.stroke();
+      ctx.restore();
+
+      drawText(ctx, "今日概览", 250, 386, { size: 26, weight: 900, color: "#f2c14e" });
+      drawText(ctx, `第 ${save.workDay || 1} 天`, 250, 424, { size: 18, weight: 800, color: "#f5f1e8" });
+      drawText(ctx, `金币 ${save.coins}  ·  最高分 ${save.bestScore || 0}`, 250, 456, { size: 18, color: "#d8d2c3" });
+      drawText(ctx, `绿植 ${plant ? plant.name : "未装备"}  ·  已拥有 ${ownedCount}`, 250, 488, { size: 18, color: "#d8d2c3" });
+      drawText(ctx, `成就 ${achievements}/${ACHIEVEMENTS.length}`, 250, 520, { size: 18, color: "#d8d2c3" });
+
+      const operationHints = isMobile
+        ? [
+          "左侧摇杆移动；右侧行动键工作/互动。",
+          "行动键可在厕所接水、绿植角浇水。",
+          "建议横屏全屏，按钮会自动避开边线。",
+          "被老板锁定时，回工位按行动键装忙。"
+        ]
+        : [
+          "WASD / 方向键移动；鼠标拖动走位。",
+          "空格用于工作、接水、浇水和互动。",
+          "按 Esc 暂停；离开工位会自动摸鱼。",
+          "被老板锁定时，回工位按空格装忙。"
+        ];
+      drawText(ctx, "操作提示", 720, 386, { size: 26, weight: 900, color: "#66d184" });
+      let hintY = 424;
+      operationHints.forEach((hint, index) => {
+        hintY = drawWrappedText(ctx, hint, 720, hintY, 350, 22, { size: 16, color: index === 0 ? "#f5f1e8" : "#d8d2c3" }) + 9;
+      });
+
+      const menuButtonY = 608;
+      const menuButtonGap = 16;
+      const menuButtonWidths = [160, 132, 132, 132, 148];
+      const menuButtonsTotalWidth = menuButtonWidths.reduce((sum, width) => sum + width, 0) + menuButtonGap * (menuButtonWidths.length - 1);
+      let menuButtonX = DESIGN_WIDTH / 2 - menuButtonsTotalWidth / 2;
+      outGame.buttons.push(makeButton("startRun", "开始上班", menuButtonX, menuButtonY, menuButtonWidths[0], 60, "#3c7f5b"));
+      menuButtonX += menuButtonWidths[0] + menuButtonGap;
+      outGame.buttons.push(makeButton("goShop", "绿植", menuButtonX, menuButtonY, menuButtonWidths[1], 60, "#2e6176"));
+      menuButtonX += menuButtonWidths[1] + menuButtonGap;
+      outGame.buttons.push(makeButton("goCharacter", "人物", menuButtonX, menuButtonY, menuButtonWidths[2], 60, "#8d5b3d"));
+      menuButtonX += menuButtonWidths[2] + menuButtonGap;
+      outGame.buttons.push(makeButton("goAchievements", "成就", menuButtonX, menuButtonY, menuButtonWidths[3], 60, "#d6a440"));
+      menuButtonX += menuButtonWidths[3] + menuButtonGap;
+      outGame.buttons.push(makeButton("resetProgress", "重置存档", menuButtonX, menuButtonY, menuButtonWidths[4], 60, "#7a3440"));
+      outGame.buttons.forEach((button) => drawButton(ctx, button));
+      return;
+    }
+    drawHomeTopicImage(ctx, "english", 390, 8, 500, 171, "Work&Slack", { size: 62, weight: 900 });
+    drawHomeTopicImage(ctx, "chinese", 410, 184, 460, 81, "劳逸结合工作志", { size: 30, weight: 900, color: "#f2c14e" });
+    drawHomeTopicImage(ctx, "slogan", 390, 270, 500, 73, "工作和摸鱼，都要勇往直前！", { size: 22, weight: 700 });
 
     drawPanel(ctx, 320, 250, 640, 280);
     drawText(ctx, isMobile ? "左侧摇杆移动，右侧按钮工作或互动。" : "WASD / 方向键移动，鼠标拖动也可以走位。", 640, 318, { size: 18, align: "center" });
@@ -133,8 +222,8 @@
 
   /** 绘制绿植页签按钮，商店和背包在同一入口内切换。 */
   function renderPlantTabs(ctx, outGame) {
-    const shopTab = makeButton("plantTab:shop", "商店", 462, 116, 130, 42, "#2e6176");
-    const bagTab = makeButton("plantTab:bag", "背包", 608, 116, 130, 42, "#604b8d");
+    const shopTab = makeButton("plantTab:shop", "商店", 462, 140, 130, 42, "#2e6176");
+    const bagTab = makeButton("plantTab:bag", "背包", 608, 140, 130, 42, "#604b8d");
     outGame.buttons.push(shopTab, bagTab);
     drawButton(ctx, shopTab, outGame.plantTab === "shop");
     drawButton(ctx, bagTab, outGame.plantTab === "bag");
@@ -152,29 +241,29 @@
     const actionId = `buyPlant:${plant.id}`;
     const detailLines = getPlantDetailLines(plant);
 
-    drawPanel(ctx, 260, 174, 760, 420, "rgba(31, 36, 43, 0.92)");
-    drawText(ctx, `第 ${save.workDay || 1} 天刷新的绿植`, 320, 222, { size: 20, weight: 800, color: "#f2c14e" });
-    drawText(ctx, `${plant.name} ${owned ? `Lv${level}` : "未拥有"}`, 320, 278, { size: 34, weight: 900, color: plant.color });
-    drawText(ctx, getPlantEffectText(plant), 320, 330, { size: 18, color: "#f5f1e8" });
-    drawText(ctx, detailLines[0], 320, 384, { size: 17 });
-    drawText(ctx, detailLines[1], 320, 424, { size: 17 });
-    drawText(ctx, `价格 ${plant.price} 金币`, 320, 482, { size: 20, weight: 800, color: "#f2c14e" });
-    drawText(ctx, "绿植商店每个工作日刷新一盆；当天只能交易一次。", 320, 528, { size: 16, color: "#d8d2c3" });
-    drawText(ctx, "重复刷新到已有绿植时，购买会变为升级。", 320, 558, { size: 16, color: "#d8d2c3" });
-    drawPlantImage(ctx, plant.id, 760, 222, 160, 160, plant.color);
+    drawPanel(ctx, 260, 208, 760, 420, "rgba(31, 36, 43, 0.92)");
+    drawText(ctx, `第 ${save.workDay || 1} 天刷新的绿植`, 320, 256, { size: 20, weight: 800, color: "#f2c14e" });
+    drawText(ctx, `${plant.name} ${owned ? `Lv${level}` : "未拥有"}`, 320, 312, { size: 34, weight: 900, color: plant.color });
+    drawText(ctx, getPlantEffectText(plant), 320, 364, { size: 18, color: "#f5f1e8" });
+    drawText(ctx, detailLines[0], 320, 418, { size: 17 });
+    drawText(ctx, detailLines[1], 320, 458, { size: 17 });
+    drawText(ctx, `价格 ${plant.price} 金币`, 320, 516, { size: 20, weight: 800, color: "#f2c14e" });
+    drawText(ctx, "绿植商店每个工作日刷新一盆；当天只能交易一次。", 320, 562, { size: 16, color: "#d8d2c3" });
+    drawText(ctx, "重复刷新到已有绿植时，购买会变为升级。", 320, 592, { size: 16, color: "#d8d2c3" });
+    drawPlantImage(ctx, plant.id, 760, 256, 160, 160, plant.color);
 
-    const button = makeButton(actionId, actionLabel, 760, 410, 160, 56, maxed || boughtToday ? "#49505a" : "#3c7f5b");
+    const button = makeButton(actionId, actionLabel, 760, 444, 160, 56, maxed || boughtToday ? "#49505a" : "#3c7f5b");
     outGame.buttons.push(button);
     drawButton(ctx, button, maxed || boughtToday);
   }
 
   /** 绘制绿植背包，玩家从已购买绿植中选择一个带入局内。 */
   function renderPlantBag(ctx, outGame, save) {
-    drawPanel(ctx, 84, 174, 1112, 470, "rgba(31, 36, 43, 0.92)");
-    drawText(ctx, "每局开始前只能携带一盆绿植。等级来自局外商店升级，局内不再升级。", DESIGN_WIDTH / 2, 204, { size: 17, align: "center" });
+    drawPanel(ctx, 84, 208, 1112, 430, "rgba(31, 36, 43, 0.92)");
+    drawText(ctx, "每局开始前只能携带一盆绿植。等级来自局外商店升级，局内不再升级。", DESIGN_WIDTH / 2, 238, { size: 17, align: "center" });
 
     if (save.ownedPlants.length === 0) {
-      drawText(ctx, "背包还是空的，先去商店买一盆吧。", DESIGN_WIDTH / 2, 382, { size: 24, align: "center", color: "#f2c14e" });
+      drawText(ctx, "背包还是空的，先去商店买一盆吧。", DESIGN_WIDTH / 2, 416, { size: 24, align: "center", color: "#f2c14e" });
       return;
     }
 
@@ -184,7 +273,7 @@
       const col = index % 2;
       const row = Math.floor(index / 2);
       const x = 120 + col * 540;
-      const y = 238 + row * 98;
+      const y = 272 + row * 88;
       const level = saveApi.getPlantLevel(save, plant.id);
       const equipped = save.equippedPlant === plant.id;
       drawPanel(ctx, x, y, 490, 78, "rgba(21, 25, 31, 0.72)");
@@ -204,7 +293,7 @@
   function renderShop(ctx, outGame, save, input) {
     outGame.buttons = [];
     const mobile = isMobileInput(input);
-    drawTitle(ctx, "绿植", DESIGN_WIDTH / 2, 82, 38);
+    drawTitle(ctx, "绿植", DESIGN_WIDTH / 2, 106, 38);
     if (mobile) {
       renderMobileBackButton(ctx, outGame);
     }
@@ -374,13 +463,15 @@
 
   /** 根据当前状态绘制对应局外页面。 */
   function renderOutGame(ctx, outGame, machine, save, result, input) {
-    renderHeader(ctx, save);
+    setButtonPressPoint(input && input.getButtonPressPoint ? input.getButtonPressPoint() : null);
 
     if (machine.current === STATES.OUT_GAME) {
       renderMainMenu(ctx, outGame, save, input);
       renderToast(ctx, outGame);
       return;
     }
+
+    renderHeader(ctx, save);
 
     if (machine.current === STATES.SHOP) {
       renderShop(ctx, outGame, save, input);

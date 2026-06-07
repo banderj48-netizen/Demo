@@ -3,7 +3,15 @@
 
   const MOBILE_CONTROLS = Object.freeze({
     joystick: Object.freeze({ x: 150, y: 610, radius: 62, knobRadius: 26, edgePadding: 18 }),
-    action: Object.freeze({ statusX: 1060, statusCenterY: 666, gap: 16, radius: 44, viewportRadius: 50 })
+    action: Object.freeze({
+      statusX: 1060,
+      statusCenterY: 666,
+      gap: 16,
+      edgePadding: 12,
+      minRadius: 32,
+      preferredRadius: 46,
+      maxRadius: 54
+    })
   });
 
   /** 判断当前设备是否应启用移动端触控控件，兼容 iPadOS 桌面 UA 和浏览器设备模拟。 */
@@ -35,9 +43,27 @@
   }
 
   /** 将数值限制在指定范围内，触控尺寸会用它适配不同屏幕。 */
-  function clampValue(value, min, max) {
-    return Math.max(min, Math.min(max, value));
-  }
+    function clampValue(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function getViewportRect() {
+      const viewport = window.visualViewport;
+      if (viewport) {
+        return {
+          left: viewport.offsetLeft || 0,
+          top: viewport.offsetTop || 0,
+          width: viewport.width || window.innerWidth,
+          height: viewport.height || window.innerHeight
+        };
+      }
+      return {
+        left: 0,
+        top: 0,
+        width: window.innerWidth,
+        height: window.innerHeight
+      };
+    }
 
   /** 判断触点是否位于移动端摇杆区域，左半边任意位置都可以唤出摇杆。 */
   function pointInJoystickZone(event) {
@@ -57,6 +83,12 @@
       x: designWidth / 2,
       y: designHeight / 2,
       down: false
+    };
+    const uiPress = {
+      x: designWidth / 2,
+      y: designHeight / 2,
+      down: false,
+      pointerId: null
     };
     const touchOverlay = document.getElementById("touch-overlay");
     const touchJoystick = document.getElementById("touch-joystick");
@@ -84,7 +116,9 @@
     function getTouchMetrics() {
       const shortSide = Math.min(window.innerWidth, window.innerHeight);
       const joystickRadius = clampValue(shortSide * 0.105, 50, 68);
-      const actionRadius = clampValue(shortSide * 0.09, 46, 60);
+      const actionConfig = MOBILE_CONTROLS.action;
+      const responsiveActionRadius = Math.min(actionConfig.preferredRadius, shortSide * 0.09);
+      const actionRadius = clampValue(responsiveActionRadius, actionConfig.minRadius, actionConfig.maxRadius);
       return {
         joystickRadius,
         joystickKnobRadius: clampValue(joystickRadius * 0.42, 22, 30),
@@ -200,18 +234,40 @@
     /** 获取行动按钮在浏览器视口中的圆心，按状态按钮左边缘反推位置，保证不盖住右侧文字。 */
     function getViewportActionCircle() {
       const metrics = getTouchMetrics();
+      const viewport = getViewportRect();
+      const canvasRect = canvas.getBoundingClientRect();
+      const controlBounds = {
+        top: Math.max(viewport.top, canvasRect.top),
+        bottom: Math.min(viewport.top + viewport.height, canvasRect.bottom),
+        left: viewport.left,
+        right: viewport.left + viewport.width
+      };
+      const config = MOBILE_CONTROLS.action;
       const statusLeft = designPointToViewport(MOBILE_CONTROLS.action.statusX, MOBILE_CONTROLS.action.statusCenterY);
+      const maxRadiusLeftOfStatus = Math.floor((statusLeft.x - viewport.left - config.gap - config.edgePadding) / 2);
+      const maxRadiusInHeight = Math.floor((controlBounds.bottom - controlBounds.top - config.edgePadding * 2) / 2);
+      const maxRadius = Math.max(
+        12,
+        Math.min(config.maxRadius, maxRadiusLeftOfStatus, maxRadiusInHeight)
+      );
+      const minRadius = Math.min(config.minRadius, maxRadius);
+      const radius = clampValue(metrics.actionRadius, minRadius, maxRadius);
+      const minX = controlBounds.left + radius + config.edgePadding;
+      const maxX = controlBounds.right - radius - config.edgePadding;
+      const minY = controlBounds.top + radius + config.edgePadding;
+      const maxY = controlBounds.bottom - radius - config.edgePadding;
       return {
-        x: statusLeft.x - metrics.actionRadius - MOBILE_CONTROLS.action.gap,
-        y: statusLeft.y,
-        radius: metrics.actionRadius + 8
+        x: clampValue(statusLeft.x - radius - config.gap, minX, maxX),
+        y: clampValue(statusLeft.y, minY, maxY),
+        radius,
+        hitRadius: radius + 8
       };
     }
 
     /** 判断触点是否落在移动端视口行动按钮上。 */
     function pointInViewportAction(event) {
       const circle = getViewportActionCircle();
-      return Math.hypot(event.clientX - circle.x, event.clientY - circle.y) <= circle.radius;
+      return Math.hypot(event.clientX - circle.x, event.clientY - circle.y) <= circle.hitRadius;
     }
 
     /** 同步 DOM 触控层显示状态，使控件能画在 Canvas 之外的浏览器空白区。 */
@@ -233,7 +289,7 @@
         touchJoystickKnob.style.transform = `translate(${knobX}px, ${knobY}px)`;
       }
       if (touchActionButton) {
-        touchActionButton.style.setProperty("--action-radius", `${metrics.actionRadius}px`);
+        touchActionButton.style.setProperty("--action-radius", `${actionCircle.radius}px`);
         touchActionButton.style.left = `${actionCircle.x}px`;
         touchActionButton.style.top = `${actionCircle.y}px`;
         touchActionButton.classList.toggle("down", mobile && action.down);
@@ -246,6 +302,10 @@
         return;
       }
       const point = mapPointerToCanvas(canvas, designWidth, designHeight, event);
+      uiPress.x = point.x;
+      uiPress.y = point.y;
+      uiPress.down = true;
+      uiPress.pointerId = event.pointerId;
       canvas.focus();
       if (mobile && touchGameplayEnabled) {
         event.preventDefault();
@@ -276,6 +336,10 @@
         return;
       }
       const point = mapPointerToCanvas(canvas, designWidth, designHeight, event);
+      if (uiPress.pointerId === event.pointerId) {
+        uiPress.x = point.x;
+        uiPress.y = point.y;
+      }
       if (mobile) {
         event.preventDefault();
       }
@@ -296,6 +360,12 @@
         return;
       }
       const point = mapPointerToCanvas(canvas, designWidth, designHeight, event);
+      if (uiPress.pointerId === event.pointerId) {
+        uiPress.x = point.x;
+        uiPress.y = point.y;
+        uiPress.down = false;
+        uiPress.pointerId = null;
+      }
       if (mobile) {
         event.preventDefault();
       }
@@ -318,6 +388,10 @@
 
     /** 指针取消时清理对应触控状态，避免移动端系统手势中断后按钮卡住。 */
     function handlePointerCancel(event) {
+      if (uiPress.pointerId === event.pointerId) {
+        uiPress.down = false;
+        uiPress.pointerId = null;
+      }
       if (joystick.pointerId === event.pointerId) {
         releaseJoystick();
       }
@@ -336,6 +410,10 @@
     window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("resize", refreshDeviceMode);
     window.addEventListener("orientationchange", refreshDeviceMode);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", updateTouchOverlay);
+      window.visualViewport.addEventListener("scroll", updateTouchOverlay);
+    }
     document.addEventListener("contextmenu", preventMobileBrowserGesture, { passive: false });
     document.addEventListener("selectstart", preventMobileBrowserGesture, { passive: false });
     document.addEventListener("dragstart", preventMobileBrowserGesture, { passive: false });
@@ -393,6 +471,14 @@
       };
     }
 
+    function getButtonPressPoint() {
+      return {
+        x: uiPress.x,
+        y: uiPress.y,
+        down: uiPress.down
+      };
+    }
+
     /** 返回移动端触控控件渲染状态，局内绘制时用它同步摇杆位置。 */
     function getMobileControls() {
       return {
@@ -436,6 +522,7 @@
       consumeKey,
       consumeClick,
       getPointer,
+      getButtonPressPoint,
       getMobileControls,
       setTouchGameplayEnabled,
       isMobile

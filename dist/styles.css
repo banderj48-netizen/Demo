@@ -15,7 +15,7 @@ body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  background: #111418;
+  background: #0d1117;
   color: #f5f1e8;
   font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
 }
@@ -35,7 +35,7 @@ body {
   background:
     linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
     linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    #111418;
+    #0d1117;
   background-size: 28px 28px;
 }
 
@@ -43,7 +43,7 @@ body {
   width: min(100dvw, calc(100dvh * 16 / 9));
   height: min(100dvh, calc(100dvw * 9 / 16));
   border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #1a1e24;
+  background: #0d1117;
   outline: none;
   touch-action: none;
   -webkit-user-drag: none;
@@ -111,6 +111,7 @@ body {
 }
 
 #fullscreen-button:active {
+  transform: translateY(2px);
   background: #f2c14e;
   color: #15191f;
 }
@@ -181,13 +182,18 @@ html:-webkit-full-screen #fullscreen-button {
   border-radius: 50%;
   background: rgba(60, 127, 91, 0.88);
   color: #f5f1e8;
-  font: 900 calc(var(--action-radius) * 0.42) "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1;
+  font: 900 clamp(12px, calc(var(--action-radius) * 0.42), 22px) "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
 }
 
 #touch-action-button.down {
+  transform: translate(-50%, calc(-50% + 3px));
   border-color: #fff2b8;
   background: #f2c14e;
   color: #15191f;
+  box-shadow: inset 0 4px 12px rgba(17, 20, 24, 0.28);
 }
 
 .guide-modal {
@@ -327,6 +333,11 @@ html:-webkit-full-screen #fullscreen-button {
 .guide-actions button:disabled {
   background: #49505a;
   color: #9aa3ad;
+}
+
+.guide-actions button:not(:disabled):active {
+  transform: translateY(2px);
+  box-shadow: inset 0 4px 12px rgba(17, 20, 24, 0.28);
 }
 
 @media (pointer: coarse) and (orientation: portrait) {

@@ -23,12 +23,16 @@ const DOC_FILES = [
 ];
 const ASSET_FILES = [
   "background.png",
+  "game-icon.png",
   "MeetingRoom.png",
   "teaRoom.png",
   "workRoom.png",
   "printRoom.jpg",
   "WC.png",
   "greenRoom.png",
+  "English_topic.png",
+  "Chinese_topic.png",
+  "slogen.png",
   "小马.png",
   "财神客户.png",
   "甲方爸爸.png"
